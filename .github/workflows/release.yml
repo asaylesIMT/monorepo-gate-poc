@@ -1,0 +1,178 @@
+name: Release
+run-name: "Release ${{ inputs.sha }} (forced failure: ${{ inputs.simulate_failure }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full SHA of a commit on main
+        required: true
+        type: string
+      simulate_failure:
+        description: Make one step fail, to show what happens
+        type: choice
+        options: [none, db, admin, web]
+        default: none
+
+permissions:
+  contents: read
+
+# One release at a time. An unapproved one holds the queue until it is rejected.
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      web_key: ${{ fromJSON(steps.keys.outputs.keys).web }}
+      web_id: ${{ steps.web.outputs.artifact_id }}
+      web_run: ${{ steps.web.outputs.run_id }}
+      web_digest: ${{ steps.web.outputs.digest }}
+      admin_key: ${{ fromJSON(steps.keys.outputs.keys).admin }}
+      admin_id: ${{ steps.admin.outputs.artifact_id }}
+      admin_run: ${{ steps.admin.outputs.run_id }}
+      admin_digest: ${{ steps.admin.outputs.digest }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Require a commit on main
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] && git rev-list --first-parent origin/main | grep -x "$SHA" >/dev/null ||
+            { echo "::error::Not the full SHA of a commit on main"; exit 1; }
+      - id: keys
+        env:
+          SHA: ${{ inputs.sha }}
+        run: node scripts/affected.mjs "" "$SHA"
+      - id: web
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: web-${{ fromJSON(steps.keys.outputs.keys).web }}
+        run: |
+          node scripts/find-artifact.mjs "$NAME" 0
+          grep -q '^found=true' "$GITHUB_OUTPUT" || { echo "::error::Artifact $NAME is missing or expired"; exit 1; }
+      - id: admin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: admin-${{ fromJSON(steps.keys.outputs.keys).admin }}
+        run: |
+          node scripts/find-artifact.mjs "$NAME" 0
+          grep -q '^found=true' "$GITHUB_OUTPUT" || { echo "::error::Artifact $NAME is missing or expired"; exit 1; }
+
+  approve:
+    needs: [lookup]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    environment: production-release
+    steps:
+      - name: Check the builds did not expire while waiting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDS: ${{ needs.lookup.outputs.web_id }} ${{ needs.lookup.outputs.admin_id }}
+        run: |
+          for id in $IDS; do
+            expired=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq .expired)
+            [ "$expired" = false ] || { echo "::error::Artifact $id has expired"; exit 1; }
+          done
+
+  db:
+    needs: [approve]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Forced failure
+        if: inputs.simulate_failure == 'db'
+        run: exit 1
+      - name: Record migrations
+        env:
+          COMMIT: ${{ inputs.sha }}
+        run: node scripts/update-state.mjs raise-schema
+
+  deploy-admin:
+    needs: [lookup, db]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Forced failure
+        if: inputs.simulate_failure == 'admin'
+        run: exit 1
+      - uses: ./.github/actions/deploy
+        with:
+          app: admin
+          target: prod
+          commit: ${{ inputs.sha }}
+          key: ${{ needs.lookup.outputs.admin_key }}
+          artifact-id: ${{ needs.lookup.outputs.admin_id }}
+          run-id: ${{ needs.lookup.outputs.admin_run }}
+          digest: ${{ needs.lookup.outputs.admin_digest }}
+
+  deploy-web:
+    needs: [lookup, deploy-admin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Forced failure
+        if: inputs.simulate_failure == 'web'
+        run: exit 1
+      - uses: ./.github/actions/deploy
+        with:
+          app: web
+          target: prod
+          commit: ${{ inputs.sha }}
+          key: ${{ needs.lookup.outputs.web_key }}
+          artifact-id: ${{ needs.lookup.outputs.web_id }}
+          run-id: ${{ needs.lookup.outputs.web_run }}
+          digest: ${{ needs.lookup.outputs.web_digest }}
+
+  publish:
+    needs: [db, deploy-admin, deploy-web]
+    # Publish even after a failed app, so the live site matches what site-state records.
+    if: "!cancelled() && needs.db.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency:
+      group: pages-publish
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+      - id: publish
+        uses: ./.github/actions/publish
+        with:
+          name: pages-release-${{ github.run_attempt }}
