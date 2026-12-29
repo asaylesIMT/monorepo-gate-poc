@@ -85,3 +85,128 @@ jobs:
           case " $RESULTS " in
             *" failure "* | *" cancelled "*) exit 1 ;;
           esac
+
+  deploy-uat:
+    needs: [detect, gate]
+    if: github.event_name == 'push' && needs.detect.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.detect.outputs.apps) }}
+    environment:
+      name: uat
+      url: https://asaylesimt.github.io/monorepo-gate-poc/uat/${{ matrix.app }}/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/deploy
+        with:
+          app: ${{ matrix.app }}
+          target: uat
+          key: ${{ fromJSON(needs.detect.outputs.keys)[matrix.app] }}
+
+  publish-uat:
+    needs: [deploy-uat]
+    if: "!cancelled() && needs.deploy-uat.result != 'skipped'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency:
+      group: pages-publish
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+      - id: publish
+        uses: ./.github/actions/publish
+        with:
+          name: pages-uat-${{ github.run_attempt }}
+
+  deploy-prod-web:
+    needs: [detect, deploy-uat, publish-uat]
+    if: >-
+      !cancelled() && needs.deploy-uat.result == 'success' && needs.publish-uat.result == 'success'
+      && contains(fromJSON(needs.detect.outputs.apps), 'web')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    environment:
+      name: production-web
+      url: https://asaylesimt.github.io/monorepo-gate-poc/prod/web/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/deploy
+        with:
+          app: web
+          target: prod
+          key: ${{ fromJSON(needs.detect.outputs.keys).web }}
+
+  publish-prod-web:
+    needs: [deploy-prod-web]
+    if: "!cancelled() && needs.deploy-prod-web.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency:
+      group: pages-publish
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+      - id: publish
+        uses: ./.github/actions/publish
+        with:
+          name: pages-prod-web-${{ github.run_attempt }}
+
+  deploy-prod-admin:
+    needs: [detect, deploy-uat, publish-uat]
+    if: >-
+      !cancelled() && needs.deploy-uat.result == 'success' && needs.publish-uat.result == 'success'
+      && contains(fromJSON(needs.detect.outputs.apps), 'admin')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    environment:
+      name: production-admin
+      url: https://asaylesimt.github.io/monorepo-gate-poc/prod/admin/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/deploy
+        with:
+          app: admin
+          target: prod
+          key: ${{ fromJSON(needs.detect.outputs.keys).admin }}
+
+  publish-prod-admin:
+    needs: [deploy-prod-admin]
+    if: "!cancelled() && needs.deploy-prod-admin.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency:
+      group: pages-publish
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+      - id: publish
+        uses: ./.github/actions/publish
+        with:
+          name: pages-prod-admin-${{ github.run_attempt }}

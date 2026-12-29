@@ -1,0 +1,29 @@
+name: Publish site-state
+description: Publish the whole site-state branch to GitHub Pages.
+
+inputs:
+  name:
+    description: Artifact name, unique within the run
+    required: true
+
+outputs:
+  page_url:
+    description: URL of the published site
+    value: ${{ steps.deploy.outputs.page_url }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: site-state
+        path: _site
+        persist-credentials: false
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        name: ${{ inputs.name }}
+        path: _site
+    - id: deploy
+      uses: actions/deploy-pages@v5
+      with:
+        artifact_name: ${{ inputs.name }}
