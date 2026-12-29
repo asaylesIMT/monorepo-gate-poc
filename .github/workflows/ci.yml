@@ -106,6 +106,7 @@ jobs:
         with:
           app: ${{ matrix.app }}
           target: uat
+          simulate-failure: ${{ vars.SIMULATE_UAT_FAILURE == matrix.app }}
           key: ${{ fromJSON(needs.detect.outputs.keys)[matrix.app] }}
 
   publish-uat:

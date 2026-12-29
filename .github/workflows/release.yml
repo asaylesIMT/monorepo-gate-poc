@@ -112,7 +112,6 @@ jobs:
   deploy-admin:
     needs: [lookup, db]
     runs-on: ubuntu-latest
-    environment: production-admin
     permissions:
       contents: write
       actions: read
@@ -136,7 +135,6 @@ jobs:
   deploy-web:
     needs: [lookup, deploy-admin]
     runs-on: ubuntu-latest
-    environment: production-web
     permissions:
       contents: write
       actions: read
