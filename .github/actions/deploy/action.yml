@@ -1,0 +1,42 @@
+name: Deploy one app
+description: Put the trusted build of one app into its site-state folder. The caller checks out the repo first.
+
+inputs:
+  app:
+    description: web or admin
+    required: true
+  target:
+    description: uat or prod
+    required: true
+  key:
+    description: Content key of the app
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+    - id: artifact
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NAME: ${{ inputs.app }}-${{ inputs.key }}
+      run: |
+        node scripts/find-artifact.mjs "$NAME" 0
+        grep -q '^found=true' "$GITHUB_OUTPUT" || { echo "::error::no trusted artifact $NAME"; exit 1; }
+    - uses: actions/download-artifact@v8
+      with:
+        artifact-ids: ${{ steps.artifact.outputs.artifact_id }}
+        run-id: ${{ steps.artifact.outputs.run_id }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/dist
+    - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        APP: ${{ inputs.app }}
+        KEY: ${{ inputs.key }}
+        DIGEST: ${{ steps.artifact.outputs.digest }}
+        DIST: ${{ runner.temp }}/dist
+      run: node scripts/update-state.mjs

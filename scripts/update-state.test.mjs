@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { updateState } from './update-state.mjs';
+
+let root;
+let origin;
+let repo;
+let dist;
+let commit;
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const show = (path) => git(origin, 'show', `site-state:${path}`);
+const deploy = (target, app, key) =>
+  updateState({ repoDir: repo, target, app, dist, commit, key, digest: 'sha256:test' });
+
+before(() => {
+  root = mkdtempSync(join(tmpdir(), 'state-'));
+  origin = join(root, 'origin.git');
+  repo = join(root, 'repo');
+  dist = join(root, 'dist');
+  git(root, 'init', '-q', '--bare', origin);
+  git(root, 'clone', '-q', origin, repo);
+  git(repo, 'config', 'user.name', 'test');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'config', 'commit.gpgsign', 'false');
+
+  for (const target of ['uat', 'prod']) {
+    mkdirSync(join(repo, target), { recursive: true });
+    writeFileSync(join(repo, target, 'schema.json'), '{"schemaVersion":0}');
+  }
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'state');
+  git(repo, 'push', '-q', 'origin', 'HEAD:site-state');
+
+  mkdirSync(join(repo, 'db/migrations'), { recursive: true });
+  writeFileSync(join(repo, 'db/migrations/0002_x.sql'), '-- x');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'code');
+  commit = git(repo, 'rev-parse', 'HEAD');
+
+  mkdirSync(dist);
+  writeFileSync(join(dist, 'index.html'), 'built');
+  writeFileSync(join(dist, 'env.json'), '{"environment":"local"}');
+});
+
+after(() => rmSync(root, { recursive: true, force: true }));
+
+test('uat takes the schema of the deployed commit', () => {
+  deploy('uat', 'web', 'k1');
+
+  assert.equal(show('uat/web/index.html'), 'built');
+  const env = JSON.parse(show('uat/web/env.json'));
+  assert.equal(env.environment, 'uat');
+  assert.equal(env.commit, commit);
+  assert.equal(env.schemaVersion, 2);
+  assert.equal(env.key, 'k1');
+});
+
+test('production keeps its recorded schema and reports the gap', () => {
+  const result = deploy('prod', 'web', 'k1');
+
+  assert.equal(result.schemaVersion, 0);
+  assert.equal(result.pendingMigration, 2);
+  assert.equal(JSON.parse(show('uat/web/env.json')).key, 'k1');
+});
+
+test('a rejected push is retried from the remote tip', () => {
+  const marker = join(origin, 'rejected-once').replaceAll('\\', '/');
+  const hook = join(origin, 'hooks/pre-receive');
+  writeFileSync(hook, `#!/bin/sh\n[ -f "${marker}" ] && exit 0\ntouch "${marker}"\nexit 1\n`);
+  chmodSync(hook, 0o755);
+
+  deploy('uat', 'admin', 'k2');
+
+  assert.equal(JSON.parse(show('uat/admin/env.json')).key, 'k2');
+  assert.equal(JSON.parse(show('uat/web/env.json')).key, 'k1');
+});
