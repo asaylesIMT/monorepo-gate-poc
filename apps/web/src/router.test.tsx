@@ -11,5 +11,5 @@ it('navigates between its two routes', async () => {
 
   fireEvent.click(await screen.findByRole('link', { name: 'About' }));
 
-  expect(await screen.findByText('This app stands in for a public site.')).toBeDefined();
+  expect(await screen.findByText('This text is not on the page.')).toBeDefined();
 });
