@@ -43,15 +43,18 @@ export function affectedApps(base, head, cwd) {
   return APPS.filter((app) => appKey(base, app, cwd) !== appKey(head, app, cwd));
 }
 
-function uatKey(app, cwd) {
+function deployedKey(target, app, cwd) {
   try {
-    return JSON.parse(git(['show', `refs/remotes/origin/site-state:uat/${app}/env.json`], cwd)).key;
+    return JSON.parse(git(['show', `refs/remotes/origin/site-state:${target}/${app}/env.json`], cwd)).key;
   } catch {
     return undefined;
   }
 }
 
-// Comparing with UAT, not the previous commit, picks up an app whose last deploy failed.
-export function appsBehindUat(head, cwd) {
-  return APPS.filter((app) => uatKey(app, cwd) !== appKey(head, app, cwd));
+// Comparing with what is deployed, not the previous commit, picks up an app an earlier run left behind.
+export function appsNotDeployed(head, cwd) {
+  return APPS.filter((app) => {
+    const key = appKey(head, app, cwd);
+    return ['uat', 'prod'].some((target) => deployedKey(target, app, cwd) !== key);
+  });
 }
