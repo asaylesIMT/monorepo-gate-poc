@@ -11,6 +11,14 @@ inputs:
   key:
     description: Content key of the app
     required: true
+  commit:
+    description: Commit to record, when it is not the one that triggered the run
+  artifact-id:
+    description: Pinned artifact. Leave empty to look it up by key.
+  run-id:
+    description: Run that built the pinned artifact
+  digest:
+    description: Digest of the pinned artifact
 
 runs:
   using: composite
@@ -19,6 +27,7 @@ runs:
       with:
         node-version-file: .nvmrc
     - id: artifact
+      if: inputs.artifact-id == ''
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -28,8 +37,8 @@ runs:
         grep -q '^found=true' "$GITHUB_OUTPUT" || { echo "::error::no trusted artifact $NAME"; exit 1; }
     - uses: actions/download-artifact@v8
       with:
-        artifact-ids: ${{ steps.artifact.outputs.artifact_id }}
-        run-id: ${{ steps.artifact.outputs.run_id }}
+        artifact-ids: ${{ inputs.artifact-id || steps.artifact.outputs.artifact_id }}
+        run-id: ${{ inputs.run-id || steps.artifact.outputs.run_id }}
         github-token: ${{ github.token }}
         path: ${{ runner.temp }}/dist
     - shell: bash
@@ -37,6 +46,7 @@ runs:
         TARGET: ${{ inputs.target }}
         APP: ${{ inputs.app }}
         KEY: ${{ inputs.key }}
-        DIGEST: ${{ steps.artifact.outputs.digest }}
+        DIGEST: ${{ inputs.digest || steps.artifact.outputs.digest }}
+        COMMIT: ${{ inputs.commit || github.sha }}
         DIST: ${{ runner.temp }}/dist
       run: node scripts/update-state.mjs

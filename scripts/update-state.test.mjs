@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { updateState } from './update-state.mjs';
+import { raiseSchema, updateState } from './update-state.mjs';
 
 let root;
 let origin;
@@ -66,6 +66,14 @@ test('production keeps its recorded schema and reports the gap', () => {
   assert.equal(result.schemaVersion, 0);
   assert.equal(result.pendingMigration, 2);
   assert.equal(JSON.parse(show('uat/web/env.json')).key, 'k1');
+});
+
+test('a release raises the production schema and a rollback never lowers it', () => {
+  assert.deepEqual(raiseSchema({ repoDir: repo, commit }), { from: 0, to: 2 });
+  const older = git(repo, 'rev-parse', 'HEAD~1');
+
+  assert.deepEqual(raiseSchema({ repoDir: repo, commit: older }), { from: 2, to: 2 });
+  assert.equal(JSON.parse(show('prod/schema.json')).schemaVersion, 2);
 });
 
 test('a rejected push is retried from the remote tip', () => {
