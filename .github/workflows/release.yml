@@ -126,6 +126,7 @@ jobs:
         with:
           app: admin
           target: prod
+          rollback: true
           commit: ${{ inputs.sha }}
           key: ${{ needs.lookup.outputs.admin_key }}
           artifact-id: ${{ needs.lookup.outputs.admin_id }}
@@ -149,6 +150,7 @@ jobs:
         with:
           app: web
           target: prod
+          rollback: true
           commit: ${{ inputs.sha }}
           key: ${{ needs.lookup.outputs.web_key }}
           artifact-id: ${{ needs.lookup.outputs.web_id }}

@@ -14,8 +14,8 @@ let commit;
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const show = (path) => git(origin, 'show', `site-state:${path}`);
-const deploy = (target, app, key) =>
-  updateState({ repoDir: repo, target, app, dist, commit, key, digest: 'sha256:test' });
+const deploy = (target, app, key, options) =>
+  updateState({ repoDir: repo, target, app, dist, commit, key, digest: 'sha256:test', ...options });
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), 'state-'));
@@ -74,6 +74,21 @@ test('a release raises the production schema and a rollback never lowers it', ()
 
   assert.deepEqual(raiseSchema({ repoDir: repo, commit: older }), { from: 2, to: 2 });
   assert.equal(JSON.parse(show('prod/schema.json')).schemaVersion, 2);
+});
+
+test('production refuses a build UAT has moved past, unless rolling back', () => {
+  assert.throws(() => deploy('prod', 'web', 'old'), /superseded/);
+  assert.equal(JSON.parse(show('prod/web/env.json')).key, 'k1');
+
+  deploy('prod', 'web', 'old', { rollback: true });
+  assert.equal(JSON.parse(show('prod/web/env.json')).key, 'old');
+});
+
+test('uat refuses a commit older than the one it has', () => {
+  const older = git(repo, 'rev-parse', `${commit}~1`);
+
+  assert.throws(() => deploy('uat', 'web', 'k0', { commit: older }), /superseded/);
+  assert.equal(JSON.parse(show('uat/web/env.json')).key, 'k1');
 });
 
 test('a rejected push is retried from the remote tip', () => {
