@@ -51,10 +51,33 @@ function commitState(repoDir, change, attempts = 5) {
   }
 }
 
-export function updateState({ repoDir, target, app, dist, commit, key, digest }) {
+function isAncestor(repoDir, older, newer) {
+  try {
+    git(repoDir, 'merge-base', '--is-ancestor', older, newer);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
+}
+
+// Stops a run that was approved or re-run late from replacing newer code.
+function assertNotSuperseded({ repoDir, tree, target, app, commit, key }) {
+  const file = join(tree, 'uat', app, 'env.json');
+  const uat = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+  if (target === 'prod' && uat?.key !== key) {
+    throw new Error(`superseded: UAT has ${app} ${uat?.key ?? 'nothing'}, not ${key}`);
+  }
+  if (target === 'uat' && uat && uat.commit !== commit && isAncestor(repoDir, commit, uat.commit)) {
+    throw new Error(`superseded: UAT already has ${app} from the newer commit ${uat.commit.slice(0, 7)}`);
+  }
+}
+
+export function updateState({ repoDir, target, app, dist, commit, key, digest, rollback = false }) {
   if (!ENVIRONMENTS[target]) throw new Error(`unknown target: ${target}`);
   const migration = highestMigration(repoDir, commit);
   return commitState(repoDir, (tree) => {
+    if (!rollback) assertNotSuperseded({ repoDir, tree, target, app, commit, key });
     const schemaFile = join(tree, target, 'schema.json');
     // Only UAT migrates on deploy. Production's schema moves with a release.
     const schemaVersion = target === 'uat' ? migration : readSchema(schemaFile);
@@ -92,7 +115,7 @@ export function raiseSchema({ repoDir, commit }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { TARGET, APP, DIST, KEY, DIGEST, COMMIT, GITHUB_STEP_SUMMARY } = process.env;
+  const { TARGET, APP, DIST, KEY, DIGEST, COMMIT, ROLLBACK, GITHUB_STEP_SUMMARY } = process.env;
   const repoDir = process.cwd();
   const report = (line) => {
     console.log(line);
@@ -103,7 +126,16 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const { from, to } = raiseSchema({ repoDir, commit: COMMIT });
     report(from === to ? `Production schema stays at ${from}.` : `Production schema ${from} -> ${to}.`);
   } else {
-    const result = updateState({ repoDir, target: TARGET, app: APP, dist: DIST, commit: COMMIT, key: KEY, digest: DIGEST });
+    let result;
+    try {
+      result = updateState({
+        repoDir, target: TARGET, app: APP, dist: DIST, commit: COMMIT, key: KEY, digest: DIGEST,
+        rollback: ROLLBACK === 'true',
+      });
+    } catch (error) {
+      report(`::error::${error.message}`);
+      process.exit(1);
+    }
     console.log(result);
     if (result.pendingMigration) {
       report(`::warning::Migration ${result.pendingMigration} is not recorded for production (schema ${result.schemaVersion}). Run release.yml.`);

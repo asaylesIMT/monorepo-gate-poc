@@ -19,6 +19,8 @@ inputs:
     description: Run that built the pinned artifact
   digest:
     description: Digest of the pinned artifact
+  rollback:
+    description: Set to true to allow an older build on purpose
   simulate-failure:
     description: Set to true to fail on purpose, to show what a failed deploy leaves behind
 
@@ -55,5 +57,6 @@ runs:
         KEY: ${{ inputs.key }}
         DIGEST: ${{ inputs.digest || steps.artifact.outputs.digest }}
         COMMIT: ${{ inputs.commit || github.sha }}
+        ROLLBACK: ${{ inputs.rollback }}
         DIST: ${{ runner.temp }}/dist
       run: node scripts/update-state.mjs
