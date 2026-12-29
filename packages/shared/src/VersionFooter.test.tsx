@@ -18,5 +18,6 @@ it('shows the deployed version from env.json', async () => {
 
   render(<VersionFooter app="web" />);
 
-  expect(await screen.findByText(/web · uat · commit abcdef1 ·.*schema 2/)).toBeDefined();
+  expect(await screen.findByText(/web · commit abcdef1 ·.*schema 2/)).toBeDefined();
+  expect(screen.getByText('uat')).toBeDefined();
 });

@@ -10,7 +10,7 @@ GitHub Pages stands in for the servers. All data is fake, and the SQL in `db/mig
 | UAT | [uat/web](https://asaylesimt.github.io/monorepo-gate-poc/uat/web/) | [uat/admin](https://asaylesimt.github.io/monorepo-gate-poc/uat/admin/) |
 | Production | [prod/web](https://asaylesimt.github.io/monorepo-gate-poc/prod/web/) | [prod/admin](https://asaylesimt.github.io/monorepo-gate-poc/prod/admin/) |
 
-Each footer shows the environment, commit, deploy time and database schema version, read from `env.json`.
+Each footer shows the environment (a colored pill: amber for UAT, green for production), commit, deploy time and database schema version, read from `env.json`.
 
 ## How it works
 
@@ -48,7 +48,7 @@ Releasing an older commit rolls the apps back. It never lowers the schema versio
 2. Change the text on the web home page (`apps/web/src/router.tsx`), open a pull request, and show that only `build (web)` runs. Merge it.
 3. When the run pauses, reload both web pages: UAT is new, production is not.
 4. Approve `production-web`. The production footer now shows the same commit as UAT.
-5. Run **Release** on `main` with `322d9f51d1527da44a320c82642e5a2734531074` and approve it once. Both apps go back, and the schema stays. Then release the newest commit on `main` to bring them forward again.
+5. Run **Release** on `main` with `322d9f51d1527da44a320c82642e5a2734531074` and approve it once. Both apps go back, visibly to the plain unstyled look because that commit predates the styling, and the schema stays. Then release the newest commit on `main` to bring them forward again.
 6. Open a docs-only pull request to show that nothing builds.
 
 Pages can cache for a few minutes; add a throwaway query such as `?t=1` to the URL. Builds expire 90 days after they are made, so step 5 needs a newer commit after that.
