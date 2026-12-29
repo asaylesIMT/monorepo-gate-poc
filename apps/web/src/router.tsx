@@ -26,7 +26,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: () => <p>Welcome to the demo storefront. Change D.</p>,
+  component: () => <p>Welcome to the demo storefront. Change E.</p>,
 });
 
 const secondRoute = createRoute({
