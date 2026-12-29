@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.affected.outputs.apps }}
+      keys: ${{ steps.affected.outputs.keys }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: node --test scripts/*.test.mjs
+      - id: affected
+        env:
+          # On a pull request HEAD is the merge commit, so its first parent is the base.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: node scripts/affected.mjs "$BASE" HEAD
+
+  build:
+    needs: detect
+    # An empty matrix is an error, so skip the job instead.
+    if: needs.detect.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.detect.outputs.apps) }}
+    env:
+      APP: ${{ matrix.app }}
+      ARTIFACT: ${{ matrix.app }}-${{ fromJSON(needs.detect.outputs.keys)[matrix.app] }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - id: existing
+        name: Look for a build of the same content
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/find-artifact.mjs "$ARTIFACT" 35
+      - if: steps.existing.outputs.found != 'true'
+        run: npm ci
+      - if: steps.existing.outputs.found != 'true'
+        run: npm test -w @demo/shared -w "@demo/$APP"
+      - if: steps.existing.outputs.found != 'true'
+        run: npm run build -w @demo/shared -w "@demo/$APP"
+      - if: steps.existing.outputs.found != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: apps/${{ matrix.app }}/dist
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'push' && 90 || 7 }}
+
+  gate:
+    needs: [detect, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in
+            *" failure "* | *" cancelled "*) exit 1 ;;
+          esac
