@@ -42,3 +42,16 @@ export function affectedApps(base, head, cwd) {
   if (!base || !isCommit(base, cwd)) return [...APPS];
   return APPS.filter((app) => appKey(base, app, cwd) !== appKey(head, app, cwd));
 }
+
+function uatKey(app, cwd) {
+  try {
+    return JSON.parse(git(['show', `refs/remotes/origin/site-state:uat/${app}/env.json`], cwd)).key;
+  } catch {
+    return undefined;
+  }
+}
+
+// Comparing with UAT, not the previous commit, picks up an app whose last deploy failed.
+export function appsBehindUat(head, cwd) {
+  return APPS.filter((app) => uatKey(app, cwd) !== appKey(head, app, cwd));
+}
