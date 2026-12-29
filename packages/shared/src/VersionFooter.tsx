@@ -9,7 +9,7 @@ export function VersionFooter({ app }: { app: string }) {
     loadEnv().then(setEnv, () => setFailed(true));
   }, []);
 
-  let version = 'loading version…';
+  let version = 'checking version…';
   if (failed) version = 'version unknown';
   if (env) {
     version = [
