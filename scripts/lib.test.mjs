@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { affectedApps, appKey } from './lib.mjs';
+import { affectedApps, appKey, appsBehindUat } from './lib.mjs';
 
 let repo;
 let base;
@@ -73,4 +73,12 @@ test('the key depends on content, not on the commit', () => {
 
 test('an unknown head is an error', () => {
   assert.throws(() => appKey('0'.repeat(40), 'web', repo), /not a commit/);
+});
+
+test('an app UAT does not have at this content is behind', () => {
+  git('reset', '-q', '--hard', base);
+  const state = commit({ 'uat/web/env.json': JSON.stringify({ key: appKey(base, 'web', repo) }) });
+  git('update-ref', 'refs/remotes/origin/site-state', state);
+
+  assert.deepEqual(appsBehindUat(base, repo), ['admin']);
 });

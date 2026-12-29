@@ -29,7 +29,7 @@ jobs:
       - id: affected
         env:
           # On a pull request HEAD is the merge commit, so its first parent is the base.
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '--uat' }}
         run: node scripts/affected.mjs "$BASE" HEAD
 
   build:
