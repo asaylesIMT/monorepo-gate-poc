@@ -16,7 +16,7 @@ export function VersionFooter({ app }: { app: string }) {
       env.environment,
       `commit ${env.commit.slice(0, 7)}`,
       `deployed ${env.deployedAt}`,
-      `schema ${env.schemaVersion}`,
+      `db schema ${env.schemaVersion}`,
     ].join(' · ');
   }
 
