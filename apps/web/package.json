@@ -1,0 +1,17 @@
+{
+  "name": "@demo/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@demo/shared": "*",
+    "@tanstack/react-router": "^1.172.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
