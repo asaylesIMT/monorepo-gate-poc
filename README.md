@@ -29,7 +29,7 @@ flowchart LR
   publishUat --> adminWait{{"approve production-admin"}} --> admin["deploy-prod-admin"] --> publishAdmin["publish"]
 ```
 
-On a pull request, "affected" means the key differs from the base. On `main` it means the key differs from what UAT has.
+On a pull request, "affected" means the key differs from the base. On `main` it means UAT or production does not have that key.
 
 ### release.yml: run by hand with a commit SHA
 
@@ -71,7 +71,9 @@ A run uses the scripts from its own commit, so runs created before this fix can 
 
 The repository variable `SIMULATE_UAT_FAILURE=web` made [web's UAT deploy fail](https://github.com/asaylesIMT/monorepo-gate-poc/actions/runs/52599809088). The next [admin-only merge](https://github.com/asaylesIMT/monorepo-gate-poc/actions/runs/52600254885) deployed admin and **silently skipped web**, because detection compared only with the previous commit.
 
-Fix: on `main`, detection compares each app's key with the one UAT has. The [merge of the fix](https://github.com/asaylesIMT/monorepo-gate-poc/actions/runs/52600805010), itself unrelated to either app, brought web up to date and reused the build from the failed run.
+Fix: on `main`, detection compares each app's key with what is deployed, not with the previous commit. The [merge of the fix](https://github.com/asaylesIMT/monorepo-gate-poc/actions/runs/52600805010), itself unrelated to either app, brought web up to date and reused the build from the failed run.
+
+That fix first compared with UAT only, which left a second case: if a two-app merge failed in UAT for one app, the other never got offered to production. Detection now compares with production too. This second part is covered by a unit test, not by a live run.
 
 Side effect: if two merges land close together, the older run's UAT deploy can fail as superseded. The newer run carries its changes.
 
@@ -98,9 +100,7 @@ That run was approved afterwards, once the setting was off again. Both settings 
 
 - A release that fails at `admin` or `web` has already moved the schema and publishes what did deploy. This path has not been run.
 - One release runs at a time, so an unapproved release holds back later ones, including a rollback, until it is rejected.
-- After a rollback, the next change to an app offers that app's newer code to production again. The other app stays rolled back, because detection compares with UAT, which a release does not touch.
-- If one app's UAT deploy fails in a two-app merge, neither is offered to production in that run. The app that did reach UAT is not offered again until it next changes, unless the failed jobs are re-run. A fix would compare with production too.
-- A production approval that is rejected is not offered again until that app next changes.
+- Until production has an app's current content, every merge to `main` offers it again: after a rollback, after a rejected approval, and while an approval is still waiting. Nothing reaches production without an approval.
 - App-only deploys never change production's schema version. They warn when a migration is waiting for a release.
 - Rollback reaches back only as far as artifact retention (90 days).
 

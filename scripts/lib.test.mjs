@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { affectedApps, appKey, appsBehindUat } from './lib.mjs';
+import { affectedApps, appKey, appsNotDeployed } from './lib.mjs';
 
 let repo;
 let base;
@@ -75,10 +75,16 @@ test('an unknown head is an error', () => {
   assert.throws(() => appKey('0'.repeat(40), 'web', repo), /not a commit/);
 });
 
-test('an app UAT does not have at this content is behind', () => {
+test('an app missing from UAT or production at this content is picked up', () => {
   git('reset', '-q', '--hard', base);
-  const state = commit({ 'uat/web/env.json': JSON.stringify({ key: appKey(base, 'web', repo) }) });
+  const env = (app, key = appKey(base, app, repo)) => JSON.stringify({ key });
+  const state = commit({
+    'uat/web/env.json': env('web'),
+    'prod/web/env.json': env('web'),
+    'uat/admin/env.json': env('admin'),
+    'prod/admin/env.json': env('admin', 'older'),
+  });
   git('update-ref', 'refs/remotes/origin/site-state', state);
 
-  assert.deepEqual(appsBehindUat(base, repo), ['admin']);
+  assert.deepEqual(appsNotDeployed(base, repo), ['admin']);
 });
