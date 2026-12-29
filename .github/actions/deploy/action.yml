@@ -19,10 +19,17 @@ inputs:
     description: Run that built the pinned artifact
   digest:
     description: Digest of the pinned artifact
+  simulate-failure:
+    description: Set to true to fail on purpose, to show what a failed deploy leaves behind
 
 runs:
   using: composite
   steps:
+    - if: inputs.simulate-failure == 'true'
+      shell: bash
+      run: |
+        echo "::error::Forced failure"
+        exit 1
     - uses: actions/setup-node@v7
       with:
         node-version-file: .nvmrc
